@@ -1567,6 +1567,26 @@ static EFI_STATUS setup_command_line(
 	} else
 		error(L"Boot device not found, diskbus parameter not set in the commandline!");
 
+	if (is_live_boot() && boot_target == NORMAL_BOOT) {
+		EFI_GUID boot_uuid;
+		CHAR16 boot_uuid_str[37];
+
+		/* Wait for the live disk, not same-named partitions on an internal disk. */
+		ret = gpt_get_partition_uuid(slot_label(BOOT_LABEL), &boot_uuid,
+					     LOGICAL_UNIT_USER);
+		if (EFI_ERROR(ret)) {
+			efi_perror(ret, L"Failed to get live boot partition UUID");
+			goto out;
+		}
+
+		SPrint(boot_uuid_str, sizeof(boot_uuid_str), L"%g", &boot_uuid);
+		StrToLower(boot_uuid_str);
+		ret = prepend_command_line(&cmdline16,
+				L"androidboot.boot_part_uuid=%s", boot_uuid_str);
+		if (EFI_ERROR(ret))
+			goto out;
+	}
+
 	ret = prepend_command_line(&cmdline16, L"androidboot.bootloader=%a",
 			get_property_bootloader());
 	if (EFI_ERROR(ret))
