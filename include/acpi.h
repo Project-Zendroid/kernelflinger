@@ -133,6 +133,17 @@ struct BERT_TABLE {
 };
 
 
+/* Minimal BGRT (Boot Graphics Resource Table) definition, ACPI 5.0+. */
+struct BGRT_TABLE {
+	struct ACPI_DESC_HEADER header;
+	UINT16 version;
+	UINT8 status;
+	UINT8 image_type;
+	UINT64 image_address;
+	UINT32 image_offset_x;
+	UINT32 image_offset_y;
+};
+
 struct ACPI_INFO {
 	UINT32 MediaId;
 	UINT32 img_size;		/* ACPI or ACPIO image size */

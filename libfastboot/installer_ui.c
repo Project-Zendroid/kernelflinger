@@ -33,8 +33,6 @@
 #include "lib.h"
 #include "vars.h"
 
-static const char *VENDOR_IMG_NAME = "splash_intel";
-
 static UINTN swidth;
 static UINTN sheight;
 static UINTN wmargin;
@@ -90,10 +88,9 @@ static EFI_STATUS installer_display_text()
 
 	ui_clear_screen();
 
-	vendor = ui_image_get(VENDOR_IMG_NAME);
+	vendor = ui_vendor_image_get();
 	if (!vendor) {
-		efi_perror(EFI_UNSUPPORTED, L"Unable to load '%a' image",
-			   VENDOR_IMG_NAME);
+		efi_perror(EFI_UNSUPPORTED, L"Unable to load vendor logo");
 		return EFI_UNSUPPORTED;
 	}
 
@@ -102,6 +99,10 @@ static EFI_STATUS installer_display_text()
 		 * text area on the right */
 		width = (swidth / 2) - (2 * wmargin);
 		height = vendor->height * width / vendor->width;
+		if (height > sheight - (2 * hmargin)) {
+			height = sheight - (2 * hmargin);
+			width = vendor->width * height / vendor->height;
+		}
 		y = (sheight / 2) - (height / 2);
 		ui_image_draw_scale(vendor, wmargin, y , width, height);
 		x = swidth / 2 + wmargin;
@@ -110,6 +111,10 @@ static EFI_STATUS installer_display_text()
 		 * text area below it */
 		height = sheight / 3;
 		width = vendor->width * height / vendor->height;
+		if (width > swidth - (2 * wmargin)) {
+			width = swidth - (2 * wmargin);
+			height = vendor->height * width / vendor->width;
+		}
 		x = (swidth / 2) - (width / 2);
 		y = hmargin;
 		ui_image_draw_scale(vendor, x, y , width, height);
