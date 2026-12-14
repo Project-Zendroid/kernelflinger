@@ -28,6 +28,7 @@
 #include "uefi_avb_util.h"
 #include "vars.h"
 #include "gpt.h"
+#include "storage.h"
 #include "lib.h"
 #include "log.h"
 #include "security.h"
@@ -158,6 +159,17 @@ static AvbIOResult write_to_partition(__attribute__((unused)) AvbOps* ops,
   if (num_bytes > partition_size - offset_from_partition) {
     avb_error("Cannot write beyond partition boundary.\n");
     ret = AVB_IO_RESULT_ERROR_RANGE_OUTSIDE_PARTITION;
+    goto failed;
+  }
+
+  efi_ret = installer_guard_check_io(
+      gpart.handle, gpart.bio,
+      vm_offset + (gpart.part.starting_lba * gpart.bio->Media->BlockSize) +
+          offset_from_partition,
+      num_bytes);
+  if (EFI_ERROR(efi_ret)) {
+    avb_error("Installer guard refused the write.\n");
+    ret = AVB_IO_RESULT_ERROR_IO;
     goto failed;
   }
 

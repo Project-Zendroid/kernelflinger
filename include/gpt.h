@@ -116,4 +116,20 @@ EFI_STATUS gpt_get_partition_by_uuid(EFI_GUID * uuid,struct gpt_partition_interf
 void part_select(int num);
 void set_hard_disk();
 EFI_STATUS set_vm(const CHAR16 *vm_label);
+
+/*
+ * Installer bound-disk entry points.
+ *
+ * They are only used by an installer session: the regular boot path keeps
+ * using gpt_cache_partition() and its automatic disk selection.
+ */
+EFI_STATUS gpt_installer_bind(EFI_HANDLE handle);
+void gpt_installer_unbind(void);
+BOOLEAN gpt_installer_is_bound(void);
+EFI_STATUS gpt_installer_snapshot(struct gpt_header *hdr,
+				  struct gpt_partition *entries,
+				  UINTN entries_max, UINTN *nb_entries);
+EFI_STATUS gpt_installer_append(const struct gpt_bin_part *gbp, UINTN part_count,
+				UINT64 start_lba, UINT64 end_lba);
+EFI_STATUS gpt_installer_backup_header(struct gpt_header *hdr);
 #endif	/* _GPT_H_ */

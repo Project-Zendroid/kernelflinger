@@ -97,6 +97,13 @@ EFI_STATUS flash_write(VOID *data, UINTN size)
 				part_start, part_end, cur_offset, cur_offset + size);
 		return EFI_INVALID_PARAMETER;
 	}
+
+	/* An installer session restricts every write to the ranges it
+	   explicitly authorized on the disk it bound. */
+	ret = installer_guard_check_io(p_gparti->handle, p_gparti->bio,
+				       vm_offset + cur_offset, size);
+	if (EFI_ERROR(ret))
+		return ret;
 	ret = uefi_call_wrapper(p_gparti->dio->WriteDisk, 5, p_gparti->dio, p_gparti->bio->Media->MediaId, vm_offset + cur_offset, size, data);
 	if (EFI_ERROR(ret)) {
 		efi_perror(ret, L"Failed to write bytes");
@@ -243,6 +250,11 @@ static EFI_STATUS flash_mbr(VOID *data, UINTN size)
 		efi_perror(ret, L"Failed to get disk information");
 		return ret;
 	}
+
+	ret = installer_guard_check_io(p_gparti->handle, p_gparti->bio,
+				       vm_offset + 0, size);
+	if (EFI_ERROR(ret))
+		return ret;
 
 	ret = uefi_call_wrapper(p_gparti->dio->WriteDisk, 5, p_gparti->dio,
 				p_gparti->bio->Media->MediaId, vm_offset + 0, size, data);

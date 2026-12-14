@@ -96,4 +96,49 @@ void set_exclude_device(EFI_HANDLE device);
 EFI_DEVICE_PATH *get_exclude_device(void);
 uint32_t get_bootdev_diskbus();
 
+
+/*
+ * Installer helpers.
+ *
+ * These entry points are only used by the Zendroid installer session.  They
+ * never change the meaning of the generic storage probing: installer_is_nvme()
+ * simply reuses the very same probe that is registered for STORAGE_NVME.
+ */
+BOOLEAN installer_is_nvme(EFI_DEVICE_PATH *path);
+EFI_STATUS nvme_get_namespace_id(EFI_DEVICE_PATH *path, UINT32 *nsid);
+EFI_STATUS nvme_get_disk_info(EFI_DEVICE_PATH *path, CHAR8 *model, UINTN model_size,
+			      CHAR8 *serial, UINTN serial_size);
+
+/*
+ * Installer session write guard.
+ *
+ * The guard is disabled by default and every check below is a no-op, so the
+ * regular boot path is not affected.  An installer session binds exactly one
+ * disk and then restricts every write to a list of pre-validated byte ranges.
+ */
+enum installer_guard_phase {
+	INSTALLER_GUARD_OFF = 0,	/* guard disabled (default) */
+	INSTALLER_GUARD_DENY_ALL,	/* session active, no write allowed */
+	INSTALLER_GUARD_GPT_META,	/* only pre-validated GPT metadata */
+	INSTALLER_GUARD_GPT_RECREATE,	/* whole disk: GPT metadata + MBR */
+	INSTALLER_GUARD_PARTITIONS,	/* only the partitions of this session */
+};
+
+void installer_guard_reset(void);
+EFI_STATUS installer_guard_bind(EFI_HANDLE handle, EFI_BLOCK_IO *bio);
+void installer_guard_set_phase(enum installer_guard_phase phase);
+enum installer_guard_phase installer_guard_get_phase(void);
+BOOLEAN installer_guard_active(void);
+BOOLEAN installer_guard_is_bound(EFI_HANDLE handle);
+BOOLEAN installer_guard_is_bound_path(EFI_DEVICE_PATH *path);
+EFI_STATUS installer_guard_allow_range(UINT64 start, UINT64 end);
+void installer_guard_clear_ranges(void);
+EFI_STATUS installer_guard_allow_label(const CHAR16 *label);
+BOOLEAN installer_guard_label_allowed(const CHAR16 *label);
+BOOLEAN installer_guard_label_allowed_a(const CHAR8 *label);
+EFI_STATUS installer_guard_check_io(EFI_HANDLE handle, EFI_BLOCK_IO *bio,
+				    UINT64 offset, UINT64 len);
+EFI_STATUS installer_guard_check_lba(EFI_HANDLE handle, EFI_BLOCK_IO *bio,
+				     EFI_LBA start, EFI_LBA end_inclusive);
+
 #endif	/* _STORAGE_H_ */

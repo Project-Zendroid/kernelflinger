@@ -252,7 +252,7 @@ LOCAL_STATIC_LIBRARIES := \
 SHARED_STATIC_LIBRARIES += libedk2_tpm
 
 LOCAL_CFLAGS := $(SHARED_CFLAGS)
-LOCAL_SRC_FILES := installer.c
+LOCAL_SRC_FILES := installer.c installer_plan.c installer_menu.c
 LOCAL_MODULE_STEM := installer
 LOCAL_C_INCLUDES := \
 	$(addprefix $(LOCAL_PATH)/,libfastboot) \

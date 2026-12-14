@@ -819,21 +819,24 @@ static void cmd_flash(INTN argc, CHAR8 **argv)
 		fastboot_fail("Invalid parameter");
 		return;
 	}
-#ifndef FASTBOOT_FOR_NON_ANDROID
-	if (get_current_state() == LOCKED &&
-	    !is_in_white_list(argv[1], flash_locked_whitelist)) {
-		error(L"Flash %a is prohibited in %a state.", argv[1],
-		      get_current_state_string());
-		fastboot_fail("Prohibited command in %a state.", get_current_state_string());
-		return;
-	}
-#endif
 	label = stra_to_str((CHAR8*)argv[1]);
 	if (!label) {
 		error(L"Failed to get label %a", argv[1]);
 		fastboot_fail("Allocation error");
 		return;
 	}
+
+#ifndef FASTBOOT_FOR_NON_ANDROID
+	if (get_current_state() == LOCKED &&
+	    !is_in_white_list(argv[1], flash_locked_whitelist) &&
+	    !installer_guard_label_allowed(label)) {
+		error(L"Flash %a is prohibited in %a state.", argv[1],
+		      get_current_state_string());
+		fastboot_fail("Prohibited command in %a state.", get_current_state_string());
+		FreePool(label);
+		return;
+	}
+#endif
 
 	if (!can_erase_or_flash_partition(label)) {
 		fastboot_fail("Currently virtual a/b ota is in progress...");
@@ -1101,6 +1104,25 @@ struct fastboot_cmd *fastboot_get_root_cmd(const char *name)
 	return get_cmd(cmdlist, name);
 }
 
+/*
+ * An installer session only authorizes the commands that target the
+ * partitions it created itself; everything else keeps the regular device
+ * state policy.
+ */
+static BOOLEAN fastboot_installer_authorize(const char *name, INTN argc,
+					    CHAR8 **argv)
+{
+	if (!installer_guard_active() || argc < 2)
+		return FALSE;
+
+	if (strcmp((CHAR8 *)name, (CHAR8 *)"flash") &&
+	    strcmp((CHAR8 *)name, (CHAR8 *)"erase") &&
+	    strcmp((CHAR8 *)name, (CHAR8 *)"format"))
+		return FALSE;
+
+	return installer_guard_label_allowed_a(argv[1]);
+}
+
 void fastboot_run_cmd(cmdlist_t list, const char *name, INTN argc, CHAR8 **argv)
 {
 	struct fastboot_cmd *cmd;
@@ -1114,7 +1136,8 @@ void fastboot_run_cmd(cmdlist_t list, const char *name, INTN argc, CHAR8 **argv)
 		return;
 	}
 
-	if (cmd->min_state > get_current_state()) {
+	if (cmd->min_state > get_current_state() &&
+	    !fastboot_installer_authorize(name, argc, argv)) {
 		fastboot_fail("command not allowed in %a state",
 			      get_current_state_string());
 		return;
