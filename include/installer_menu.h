@@ -15,8 +15,6 @@
 #include <efilib.h>
 #include "installer_plan.h"
 
-#define INSTALLER_MENU_PAGE_ROWS	16
-
 struct installer_key {
 	BOOLEAN valid;
 	CHAR16 ch;
