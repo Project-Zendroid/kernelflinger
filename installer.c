@@ -635,6 +635,7 @@ static void installer_append_gpt(CHAR8 *filename)
 	hdr = data;
 
 	if (hdr->magic != GPT_BIN_MAGIC || !hdr->npart ||
+	    hdr->npart != session_plan->template_nb ||
 	    size != sizeof(*hdr) + (UINTN)hdr->npart * sizeof(struct gpt_bin_part)) {
 		fastboot_fail("Invalid %a", filename);
 		FreePool(data);
@@ -642,6 +643,11 @@ static void installer_append_gpt(CHAR8 *filename)
 	}
 
 	parts = (struct gpt_bin_part *)((CHAR8 *)data + sizeof(*hdr));
+	if (CompareMem(parts, session_plan->template_parts, size - sizeof(*hdr))) {
+		fastboot_fail("Partition template changed after confirmation");
+		FreePool(data);
+		return;
+	}
 
 	ret = gpt_installer_append(parts, hdr->npart,
 				   session_plan->new_region_start_lba,
@@ -1368,6 +1374,38 @@ static void clear_confirmations(struct installer_plan *plan)
 	plan->region_confirmed = FALSE;
 }
 
+/* Both menu paths need a validated template before computing any LBAs.
+ * The menu uses zero for the entire disk and one-based region numbers. */
+static EFI_STATUS prepare_layout(struct installer_plan *plan, UINTN choice)
+{
+	EFI_STATUS ret;
+	CHAR8 detail[160];
+
+	plan->mode = INSTALLER_MODE_NONE;
+	plan->new_part_nb = 0;
+	plan->template_nb = 0;
+	plan->template_fixed_mib = 0;
+	ret = installer_load_template(file_io_interface, plan->template_parts,
+				      &plan->template_nb, &plan->template_fixed_mib);
+	if (EFI_ERROR(ret)) {
+		efi_snprintf(detail, sizeof(detail),
+			     (CHAR8 *)"Cannot load or validate %s (status %r)",
+			     INSTALLER_TEMPLATE_FILE, ret);
+		show_error("Partition template", detail, NULL);
+		return ret;
+	}
+
+	ret = choice ? installer_plan_build_region(plan, choice - 1) :
+		       installer_plan_build_whole_disk(plan);
+	if (EFI_ERROR(ret)) {
+		efi_snprintf(detail, sizeof(detail),
+			     (CHAR8 *)"Layout failed: %ld entries, %ld MiB fixed (status %r)",
+			     (INT64)plan->template_nb, (INT64)plan->template_fixed_mib, ret);
+		show_error("Partition layout", detail, NULL);
+	}
+	return ret;
+}
+
 static EFI_STATUS select_disk(struct installer_plan *plan, UINTN index)
 {
 	EFI_STATUS ret;
@@ -1660,13 +1698,9 @@ static void run_round(struct installer_plan *plan, EFI_HANDLE source,
 				break;
 			}
 
-			ret = installer_plan_build_region(plan, value - 1);
-			if (EFI_ERROR(ret)) {
-				show_error("Region",
-					   "Failed to compute the partition layout.",
-					   NULL);
+			ret = prepare_layout(plan, value);
+			if (EFI_ERROR(ret))
 				break;
-			}
 
 			state = INSTALLER_STATE_REGION_CONFIRM;
 			break;
@@ -1730,11 +1764,8 @@ static void run_round(struct installer_plan *plan, EFI_HANDLE source,
 
 			plan->erase_confirm_2 = TRUE;
 
-			ret = installer_plan_build_whole_disk(plan);
+			ret = prepare_layout(plan, 0);
 			if (EFI_ERROR(ret)) {
-				show_error("Partition layout",
-					   "Failed to compute the partition layout.",
-					   "No changes have been made to the disk.");
 				state = INSTALLER_STATE_MAIN;
 				break;
 			}

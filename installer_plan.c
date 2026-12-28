@@ -401,7 +401,7 @@ EFI_STATUS installer_load_template(EFI_FILE_IO_INTERFACE *io,
 {
 	EFI_STATUS ret;
 	VOID *data = NULL;
-	UINTN size = 0, i;
+	UINTN size = 0, i, j;
 	struct gpt_bin_header *hdr;
 	struct gpt_bin_part *src;
 	UINT64 fixed = 0;
@@ -435,7 +435,11 @@ EFI_STATUS installer_load_template(EFI_FILE_IO_INTERFACE *io,
 	src = (struct gpt_bin_part *)((CHAR8 *)data + sizeof(*hdr));
 
 	for (i = 0; i < hdr->npart; i++) {
-		if (!src[i].label[0]) {
+		/* Labels are fixed-width on disk, but used as strings below. */
+		for (j = 0; j < ARRAY_SIZE(src[i].label) && src[i].label[j]; j++)
+			;
+		if (!j || j == ARRAY_SIZE(src[i].label) ||
+		    !CompareGuid(&src[i].type, &NullGuid)) {
 			ret = EFI_INVALID_PARAMETER;
 			goto out;
 		}
@@ -609,6 +613,10 @@ static EFI_STATUS build_layout(struct installer_plan *plan, UINT64 start,
 	UINT64 lba_per_mib, fixed_blocks, data_blocks, blocks, cursor;
 	UINTN i;
 
+	if (!plan->template_nb || plan->template_nb > ARRAY_SIZE(plan->template_parts) ||
+	    plan->template_nb > ARRAY_SIZE(plan->new_parts))
+		return EFI_NOT_READY;
+
 	lba_per_mib = INSTALLER_MIB / plan->disk.block_size;
 	if (!lba_per_mib)
 		return EFI_UNSUPPORTED;
@@ -630,7 +638,7 @@ static EFI_STATUS build_layout(struct installer_plan *plan, UINT64 start,
 		blocks = (plan->template_parts[i].length == -1) ? data_blocks :
 			(UINT64)plan->template_parts[i].length * lba_per_mib;
 
-		if (!blocks || cursor + blocks > end)
+		if (!blocks || blocks > end - cursor)
 			return EFI_INVALID_PARAMETER;
 
 		memset_s(part, sizeof(*part), 0, sizeof(*part));

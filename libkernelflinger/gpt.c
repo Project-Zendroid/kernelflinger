@@ -1585,7 +1585,7 @@ static BOOLEAN inst_guid_used(struct gpt_partition *entries, UINTN nb,
 	UINTN i;
 
 	for (i = 0; i < nb; i++)
-		if (!CompareGuid(&entries[i].type, &NullGuid) &&
+		if (CompareGuid(&entries[i].type, &NullGuid) &&
 		    !CompareGuid(&entries[i].unique, guid))
 			return TRUE;
 
@@ -1603,7 +1603,7 @@ static EFI_STATUS inst_new_guid(struct gpt_partition *entries, UINTN nb,
 		if (EFI_ERROR(ret))
 			return ret;
 
-		if (CompareGuid(guid, &NullGuid))
+		if (!CompareGuid(guid, &NullGuid))
 			continue;
 
 		if (!inst_guid_used(entries, nb, guid))
@@ -1709,6 +1709,10 @@ EFI_STATUS gpt_installer_append(const struct gpt_bin_part *gbp, UINTN part_count
 	if (!gbp || !part_count || end_lba <= start_lba)
 		return EFI_INVALID_PARAMETER;
 
+	if (start_lba < sdisk.gpt_hd.first_usable_lba ||
+	    end_lba - 1 > sdisk.gpt_hd.last_usable_lba)
+		return EFI_INVALID_PARAMETER;
+
 	nb_entries = sdisk.gpt_hd.number_of_entries;
 	if (part_count > nb_entries)
 		return EFI_INVALID_PARAMETER;
@@ -1742,9 +1746,16 @@ EFI_STATUS gpt_installer_append(const struct gpt_bin_part *gbp, UINTN part_count
 
 	data_blocks = (end_lba - start_lba) - fixed_blocks;
 
-	for (i = 0; i < nb_entries; i++)
-		if (!CompareGuid(&sdisk.partitions[i].type, &NullGuid))
+	/* end_lba is exclusive, while GPT ending_lba is inclusive. */
+	for (i = 0; i < nb_entries; i++) {
+		if (!CompareGuid(&sdisk.partitions[i].type, &NullGuid)) {
 			free_slots++;
+			continue;
+		}
+		if (sdisk.partitions[i].starting_lba < end_lba &&
+		    sdisk.partitions[i].ending_lba >= start_lba)
+			return EFI_ACCESS_DENIED;
+	}
 
 	if (free_slots < part_count)
 		return EFI_OUT_OF_RESOURCES;
@@ -1781,18 +1792,18 @@ EFI_STATUS gpt_installer_append(const struct gpt_bin_part *gbp, UINTN part_count
 		blocks = (i == data_index) ? data_blocks :
 			(UINT64)gbp[i].length * lba_per_mib;
 
-		if (!blocks || cursor + blocks > end_lba) {
+		if (!blocks || blocks > end_lba - cursor) {
 			ret = EFI_INVALID_PARAMETER;
 			goto out;
 		}
 
-		CopyMem(new_entries[j].name, gbp[i].label, sizeof(new_entries[j].name));
-		CopyMem(&new_entries[j].type, &gbp[i].type, sizeof(EFI_GUID));
-
+		/* Keep the slot unused until the GUID has passed the duplicate check. */
 		ret = inst_new_guid(new_entries, nb_entries, &new_entries[j].unique);
 		if (EFI_ERROR(ret))
 			goto out;
 
+		CopyMem(new_entries[j].name, gbp[i].label, sizeof(new_entries[j].name));
+		CopyMem(&new_entries[j].type, &gbp[i].type, sizeof(EFI_GUID));
 		new_entries[j].starting_lba = cursor;
 		new_entries[j].ending_lba = cursor + blocks - 1;
 		new_entries[j].attrs.whole = 0;
